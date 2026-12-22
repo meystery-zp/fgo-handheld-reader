@@ -1,0 +1,8 @@
+library/
+player/
+__pycache__/
+*.pyc
+*.log
+*.zip
+.env
+.build-*/
