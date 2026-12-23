@@ -59,7 +59,7 @@ addEventListener('DOMContentLoaded',()=>{
 const keys=['Enter','Escape','h','a','ArrowLeft','ArrowRight','m',null,'Home',null,null,null,'ArrowUp','ArrowDown','ArrowLeft','ArrowRight']
 setInterval(()=>{
  const g=Array.from(navigator.getGamepads?.()||[]).find(Boolean)
- if(!g)return
+ if(!g){previous=[];return}
  const now=g.buttons.map(b=>b.pressed)
  now.forEach((p,i)=>{if(p&&!previous[i]&&keys[i])window.dispatchEvent(new KeyboardEvent('keydown',{key:keys[i],cancelable:true}))})
  previous=now

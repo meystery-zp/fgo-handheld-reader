@@ -1,3 +1,17 @@
+# Bazzite 离线启动分支验证
+
+2026 年 12 月 23 日（北京时间），Linux x86-64，Python 3.12，Chromium 无头模式，1280×720。
+
+`python -m unittest` 通过 15 项。新增空播放器目录及 dist 检测、拒绝旧 install 请求、个人包排除书库和保留执行权限、中文含空格目录安装及从其他工作目录启动。启动测试用替身记录 Chromium 的本地 URL 和全屏参数。两条临时目录清理提示来自模拟 Windows 文件占用。另执行两份 shell 脚本的 bash -n 和 app.js、bridge.js 的 node --check。
+
+`CHROME=/path/to/chromium python smoke_offline.py` 通过。需 Playwright。临时书库拒绝外网，模拟手柄 A、B、LB、RB 和键盘确认、返回，检查空书库、背景、合成图缺失时普通图回退、退场、倒翻和续读。另用 SAMPLE_DIR 指向本地样本目录（script、back36100.png、9938800.png），0100081510 第 10/163 页加载 1024 像素宽立绘并恢复进度。合成图故意未放入缓存，出现本地 404 属预期。
+
+临时目录用 installer.py --online 构建固定快照，再用 portable.py 打包并解压。SHELF_PLAYER 指向解压出的 player，SHELF_DATA 使用另行下载的冬木目录、100 章及 0100000011 文本和演出资源。断开外部请求运行 smoke.py 通过，模拟按键推进至二选一，选择后保存第 4 步并返回。初次仅缓存文本无法进入演出，补齐资源后还发现旧测试依赖第 3 步存档，本次改为从头推进。未缓存的可选全局索引返回本地 404，未影响该段。
+
+未运行 ROG Ally 实机、Bazzite Gamescope、Steam 客户端或 Windows。上机复核时用桌面模式安装，将 run.sh 加入非 Steam 游戏，关闭 Proton，使用标准手柄模板，在游戏模式断网启动、翻页、退出和重开。检查按一次只前进一页、B 返回和进度恢复。未覆盖全部章节及特效。
+
+---
+
 # 0.1 验证记录
 
 2026 年 12 月 22 日（北京时间），Linux x86-64，Python 3.12，Node 24，pnpm 11，Chromium 无头模式，1280×720。开发环境与目标设备分开记录。

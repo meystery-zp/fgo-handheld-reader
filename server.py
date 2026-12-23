@@ -1,5 +1,5 @@
 """Standalone loopback shelf. No upstream sources or game files included."""
-import installer,names
+import names
 import os, sys, json, re, hashlib, threading, mimetypes, shutil, subprocess, tempfile
 from pathlib import Path
 from urllib import request, parse
@@ -8,7 +8,16 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.getenv("SHELF_DATA", ROOT/"library")).resolve()
-PLAYER=Path(os.getenv("SHELF_PLAYER", ROOT/"player")).resolve()
+def ready(folder):
+    return (folder/'index.html').is_file() and any(
+        p.is_file() for p in (folder/'assets').glob('*.js'))
+
+def player_path(root):
+    if os.getenv("SHELF_PLAYER"):
+        return Path(os.environ["SHELF_PLAYER"]).resolve()
+    return next((root/name for name in ('player','dist') if ready(root/name)),root/'player').resolve()
+
+PLAYER=player_path(ROOT)
 API="https://api.atlasacademy.io"
 STATIC="https://static.atlasacademy.io/CN/"
 WARS=API+"/export/CN/basic_war.json"
@@ -159,9 +168,7 @@ def action(d):
     op=d['op']
     i=str(d.get('id',0))
     if not re.fullmatch(r'\d{1,18}',i):raise ValueError('编号错误')
-    if op=='install':return installer.install(PLAYER,DATA)
-    if op=='status':return installer.status
-    if op=='home':return dict(books=library(),player=(PLAYER/'index.html').exists(),wars=read(path(WARS),[]))
+    if op=='home':return dict(books=library(),player=ready(PLAYER),wars=read(path(WARS),[]))
     if op=='manifest':return fetch(API+'/export/CN/asset_storage.json',True).stat().st_size
     if op=='sync':return read(fetch(WARS,True))
     if op=='list':
@@ -252,7 +259,7 @@ if __name__=='__main__':
     httpd=ThreadingHTTPServer(('127.0.0.1',PORT),Handler)
     url=BASE+'/shelf'
     print(url,flush=True)
-    cmd=browser()
+    cmd=[] if "--serve" in sys.argv else browser()
     if '--serve' not in sys.argv and cmd:
         profile=str(DATA/'profile') if cmd[0]!='flatpak' else str(Path.home()/'.var/app'/cmd[2]/'config/ArchiveReader')
         proc=subprocess.Popen(cmd+['--app='+url,'--user-data-dir='+profile,'--start-fullscreen','--no-first-run','--no-default-browser-check'])
