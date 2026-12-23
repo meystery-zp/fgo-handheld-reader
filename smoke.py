@@ -24,9 +24,17 @@ with sync_playwright() as pw:
     assert current!=initial
     key(1);click('文字阅读');p.wait_for_selector('#line')
     assert current==p.locator('#caption').inner_text()
-    key(1);click('演出阅读')
+    key(1)
+    p.get_by_text('演出阅读',exact=False).first.wait_for()
+    click('从头播放' if p.get_by_text('从头播放').count() else '演出阅读')
+    p.wait_for_function('window.__FGO_PLAYER__?.getState().step===1')
+    p.evaluate('window.pad=Array(16).fill(false);navigator.getGamepads=()=>[{buttons:pad.map(pressed=>({pressed}))}]')
+    for _ in range(12):
+        if p.locator('.choice-btn').count():break
+        key(0)
+        p.wait_for_timeout(350)
     p.wait_for_function('window.__FGO_PLAYER__?.getState().step===3 && document.querySelectorAll(".choice-btn").length===2')
-    p.keyboard.press('ArrowDown');p.keyboard.press('Enter')
+    key(13);key(0)
     p.wait_for_function('window.__FGO_PLAYER__?.getState().step===4')
     p.wait_for_timeout(1000)
     p.keyboard.press('Backspace');p.wait_for_selector('#list button')

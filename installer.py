@@ -23,7 +23,7 @@ def acquire(folder,name):
     url,digest=FILES[name]
     p=folder/name
     if not p.exists() or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:
-        with urlopen(url,timeout=100) as res:
+        with urlopen(url,timeout=20) as res:
             data=res.read(85*1024**2)
         if hashlib.sha256(data).hexdigest()!=digest:raise ValueError(name+' 校验失败，已停止执行')
         p.write_bytes(data)
@@ -91,3 +91,12 @@ def install(target,data):
         step('演出已接入')
         return True
     finally:lock.release()
+
+if __name__ == '__main__':
+    import argparse
+    parser=argparse.ArgumentParser(description='在联网电脑上构建获准使用的播放器')
+    parser.add_argument('--online',action='store_true',required=True,
+                        help='确认信任并允许运行 GitHub 和 npm 的构建工具')
+    parser.parse_args()
+    root=Path(__file__).resolve().parent
+    install(root/'player',root/'library')

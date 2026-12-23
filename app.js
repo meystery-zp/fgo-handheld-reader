@@ -16,12 +16,11 @@ function view(title,tag,back=home){
 }
 function focus(n=0){const a=$('list').children;(a[n]||a[0]||$('nav').firstChild).focus()}
 async function refresh(){
- state=await api('home');$('engine').textContent=state.player?'演出已接入':'演出待安装'
+ state=await api('home');$('engine').textContent=state.player?'演出已接入':'内置图文已就绪'
 }
 async function home(){
  $('reader').hidden=true;await refresh()
  view('离线书库','ON DEVICE　 /　 '+state.books.length+' 节',()=>{});screen='home'
- if(!state.player)btn('安装演出播放器',()=>install(home),'首次联网安装 · 立绘、场景、音乐与选项')
  if(!state.books.length)btn('联网同步国服目录',sync,'首次使用 · 选择主线或活动，进入章节后同步本章')
  state.books.forEach(({id,title,status,pos},n)=>btn(title,()=>detail(id,title,home),[id,status,pos.mode?(pos.mode==='stage'?'演出 · 第 '+pos.stage+' 步':'文本 · 第 '+(pos.text+1)+' 页'):'未读'].join('　 /　 ')))
  if(!busy)msg('阅读时只访问本机 · 下载需联网')
@@ -62,22 +61,13 @@ async function queue(ids,full){
   await refresh();msg('已保存 '+(ids.length-bad)+' 节 · 失败 '+bad+' 节 · 缺失候选资源 '+miss)
  }finally{busy=false}
 }
-async function install(done){
- if(busy)return
- if(!confirm('将从 GitHub 和 npm 下载指定版本的 fgo-script-player 及构建工具，在本机执行构建。请确认有权使用该播放器，且信任这些来源。继续安装？'))return
- busy=true
- msg('开始安装，请勿退出…')
- const timer=setInterval(()=>api('status').then(msg).catch(()=>{}),1200)
- try{await api('install')}finally{clearInterval(timer);busy=false}
- await done();msg('安装完成 · 下载演出资源后即可播放')
-}
 async function detail(id,t,back){
  await refresh();const b=state.books.find(x=>x.id===id)
  view(t,'SCRIPT　 /　 '+id,back)
- if(!state.player)btn('安装演出播放器',()=>install(()=>detail(id,t,back)),'在本机安装 · 无需手动配置 Node.js')
  if(b){
   if(state.player&&b.status!=='文本')btn('演出阅读',()=>stage(id,b.pos.stage||1),b.status+'　·　从第 '+(b.pos.stage||1)+' 步开始')
   if(state.player&&b.status==='文本')btn('下载演出资源并播放',async()=>{if(!busy){await queue([id],true);stage(id,b.pos.stage||1)}},'首次联网 · 后续离线')
+  if(b.status!=="文本")btn("图文阅读",()=>read(id,t,back,true),"内置 · 本地背景与静态立绘 · 与文字共享进度")
   btn('文字阅读',()=>read(id,t,back),'从第 '+((b.pos.text||0)+1)+' 页开始 · 分支依次显示')
   btn('检查并修复立绘',async()=>{
    if(busy)return
@@ -96,7 +86,52 @@ async function detail(id,t,back){
  btn('返回',back);focus()
 }
 function stage(id,step){location.assign('/?region=CN&script='+id+'&step='+step)}
+// Snapshot static scene cues at each text break so back/restore need no replay.
+function artwork(){
+ const cast=new Map(), visible=new Map()
+ let background=''
+ return part=>{
+  for(const match of part.matchAll(/\[([^\]]+)\]/g)){
+   const [cmd,x,y]=match[1].replaceAll('"','').split(/\s+/)
+   if(cmd==='scene'||cmd==='sceneSet'){
+    const id=(cmd==='scene'?x:y)?.replace(/^back/,'')
+    background=/^\d+$/.test(id)?'Back/back'+id+'.png':''
+   }
+   if(cmd==='charaSet'){visible.delete(x);cast.set(x,y)}
+   if(cmd==='charaFadein'&&/^\d+$/.test(cast.get(x)))visible.set(x,cast.get(x))
+   if(cmd==='charaFadeout')visible.delete(x)
+   if(cmd==='charaFadeoutAll'||cmd==='charaClear')visible.clear()
+  }
+  return {background,figures:[...visible.values()].slice(-3)}
+ }
+}
+function renderArt(scene){
+ const art=$('art')
+ $('reader').classList.toggle('illustrated',!!scene)
+ const key=JSON.stringify(scene)
+ if(art.dataset.key===key)return
+ art.dataset.key=key
+ art.replaceChildren()
+ if(!scene)return
+ const url=file=>'/cache?id='+current.id+'&url='+encodeURIComponent('https://static.atlasacademy.io/CN/'+file)
+ function picture(file,kind,fallback){
+  const img=new Image()
+  img.className=kind
+  img.onerror=()=>{
+   if(fallback){img.src=url(fallback);fallback=null}
+   else img.remove()
+  }
+  img.src=url(file)
+  art.append(img)
+ }
+ if(scene.background)picture(scene.background,'landscape')
+ for(const id of scene.figures){
+  const base='CharaFigure/'+id+'/'+id
+  picture(base+'_merged.png','portrait',base+'.png')
+ }
+}
 function parseText(txt){
+ const snapshot=artwork()
  let who='',out=[]
  for(let l of txt.split(/\r?\n/)){
   l=l.trim()
@@ -105,26 +140,28 @@ function parseText(txt){
   if(l==='？！'){who='';continue}
   if(l.startsWith('？'))who='选项'
   for(let part of l.split(/\[(?:k|q)\]/)){
+   const scene=snapshot(part)
    const s=part.replaceAll('[r]','\n').replaceAll('[%1]','御主').replace(/\[.*?\]/g,'').trim()
-   for(const chunk of s.match(/[\s\S]{1,58}/gu)||[])out.push([who,chunk])
+   for(const chunk of s.match(/[\s\S]{1,58}/gu)||[])out.push([who,chunk,scene])
   }
  }
  return out
 }
-async function read(id,t,back){
+async function read(id,t,back,illustrated=false){
  const {txt,pos}=await api('read',{id});lines=parseText(txt)
  if(!lines.length)throw Error('没有可显示的文本')
- screen='read';current={id,t};parentView=()=>detail(id,t,back);$('reader').hidden=false
+ screen='read';current={id,t,illustrated};parentView=()=>detail(id,t,back);$('reader').hidden=false
  page(pos.text||0)
 }
 function page(i){
  idx=Math.max(0,Math.min(lines.length-1,i))
+ renderArt(current.illustrated?lines[idx][2]:null)
  $('caption').textContent=current.t+'　/　'+(idx+1)+' · '+lines.length
  ;[$('speaker').textContent,$('line').textContent]=lines[idx]
  $('next').textContent=idx+1===lines.length?'读完　✓':'下一页　›'
  run(()=>api('save',{id:current.id,mode:'text',step:idx}))
 }
-function leave(){$('reader').hidden=true;run(parentView)}
+function leave(){renderArt(null);$('reader').hidden=true;run(parentView)}
 $('back').onclick=leave
 $('prev').onclick=()=>page(idx-1)
 $('next').onclick=$('line').onclick=()=>idx===lines.length-1?leave():page(idx+1)
@@ -136,7 +173,7 @@ function input(k){
  if(screen==='read'){
   if(['Enter','ArrowRight',' '].includes(k))$('next').click()
   if(k==='ArrowLeft')$('prev').click()
-  if(k==='x')$('font').click()
+  if(k==="x"||k==="h")$('font').click()
   return
  }
  let b=document.activeElement
@@ -146,13 +183,13 @@ function input(k){
  if(k==='ArrowUp'||k==='ArrowDown')(k==='ArrowUp'?b.previousElementSibling:b.nextElementSibling)?.focus()
 }
 addEventListener('keydown',e=>{
- if(['Enter',' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Escape','Backspace','Home','x'].includes(e.key)){
+ if(['Enter',' ','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Escape','Backspace','Home',"x","h"].includes(e.key)){
   e.preventDefault();if(!e.repeat||e.key.startsWith('Arrow'))input(e.key)
  }
 })
 setInterval(()=>{
  const g=Array.from(navigator.getGamepads?.()||[]).find(Boolean)
- if(!g)return
+ if(!g){prev=[];return}
  const now=g.buttons.map(b=>b.pressed)
  now.forEach((v,i)=>{if(v&&!prev[i])input(['Enter','Escape','x',null,'ArrowLeft','ArrowRight',null,null,'Home',null,null,null,'ArrowUp','ArrowDown','ArrowLeft','ArrowRight'][i])})
  prev=now
